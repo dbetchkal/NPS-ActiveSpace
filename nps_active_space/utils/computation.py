@@ -9,13 +9,12 @@ import geopandas as gpd
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import rasterio
 import os
+import rasterio
 from osgeo import gdal
 from scipy import interpolate
 from scipy.spatial import KDTree
 from shapely.geometry import Point
-from KDEpy import FFTKDE
 
 if TYPE_CHECKING:
     from nps_active_space.utils.models import Microphone, Nvspl, Tracks
@@ -58,7 +57,7 @@ def NMSIM_bbox_utm(study_area: gpd.GeoDataFrame) -> str:
 
     Returns
     -------
-    UTM zone projection name (e.g.  'epsg:26905' for UTM 5N) that aligns with the westernmost extent of a study area.
+    UTM zone projection name (e.g.  'epsg:32605' for UTM 5N) that aligns with the westernmost extent of a study area.
     """
     if study_area.crs.to_epsg() != 4269:
         study_area = study_area.to_crs(epsg='4269')
@@ -73,7 +72,8 @@ def NMSIM_bbox_utm(study_area: gpd.GeoDataFrame) -> str:
 
 def coords_to_utm(lat: float, lon: float) -> tuple[str, int]:
     """
-    Takes the latitude and longitude of a point and outputs the EPSG code corresponding to the UTM zone of the point.
+    Takes the latitude and longitude of a point and outputs a text string and an EPSG code corresponding to the UTM zone of the point.
+    Uses the World Geodetic System 1984 (WGS84) as the horizontal datum.
 
     Parameters
     ----------
@@ -85,7 +85,9 @@ def coords_to_utm(lat: float, lon: float) -> tuple[str, int]:
     Returns
     -------
     utm_proj : str
-        UTM zone projection name (e.g.  'epsg:26905' for UTM 5N)
+        UTM zone projection name (e.g.  'epsg:32605' for UTM 5N)
+    utm_zone : int
+        UTM zone number (1--60)
 
     Notes
     -----
@@ -94,8 +96,8 @@ def coords_to_utm(lat: float, lon: float) -> tuple[str, int]:
     # 6 degrees per zone; add 180 because zone 1 starts at 180 W.
     utm_zone = int((lon + 180) // 6 + 1)
 
-    # 269 = northern hemisphere, 327 = southern hemisphere
-    utm_proj = 'epsg:269{:02d}'.format(utm_zone) if lat > 0 else 'epsg:327{:02d}'.format(utm_zone)
+    # 326 = northern hemisphere, 327 = southern hemisphere
+    utm_proj = 'epsg:326{:02d}'.format(utm_zone) if lat > 0 else 'epsg:327{:02d}'.format(utm_zone)
     return utm_proj, utm_zone
 
 
@@ -753,6 +755,8 @@ def normalize_point_density(points: gpd.GeoDataFrame, study_area: gpd.GeoDataFra
     points: gpd.GeoDataFrame
         Copy of the input points with some points removed.
     """
+    from KDEpy import FFTKDE
+
     # convert to UTM because we are doing distance-based processing
     orig_crs = points.crs  # remember this so we can project back later
     crs = NMSIM_bbox_utm(study_area)
@@ -853,7 +857,9 @@ def barometric_pressure(h: float) -> float:
     p_0 = 101.325 # kPa  sea level standard atmospheric pressure
     
     # calculate air pressure at altitude using the Barometric Formula
-    patm = p_0 * np.power((1 - (L * h / T_0)), (g * M) / (R * L))   # Pa
+    # L is already signed (negative for the troposphere), so the temperature
+    # ratio is (T_0 + L*h)/T_0 and the exponent is -gM/(RL).
+    patm = p_0 * np.power((T_0 + L * h) / T_0, (-g * M) / (R * L))   # kPa
     
     return patm
 
